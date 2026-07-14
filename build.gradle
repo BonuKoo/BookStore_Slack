@@ -1,0 +1,39 @@
+plugins {
+	id 'java'
+	id 'org.springframework.boot' version '3.4.8'
+	id 'io.spring.dependency-management' version '1.1.7'
+}
+
+group = 'com.bookService'
+version = '0.0.1-SNAPSHOT'
+description = 'core-spa 결제 확정 이벤트를 구독해 Slack으로 알리는 워커 (PC3 배포용)'
+
+java {
+	toolchain {
+		languageVersion = JavaLanguageVersion.of(21)
+	}
+}
+
+repositories {
+	mavenCentral()
+}
+
+dependencies {
+	// RabbitMQ 컨슈머
+	implementation 'org.springframework.boot:spring-boot-starter-amqp'
+	// 헬스체크/모니터링 (PC3에서 워커 생존 확인용, 가볍게 유지)
+	implementation 'org.springframework.boot:spring-boot-starter-actuator'
+	// Slack 알림: JDK 내장 java.net.http.HttpClient(동기)를 쓰므로 별도 HTTP 클라이언트 의존성 불필요
+	implementation 'org.springframework.boot:spring-boot-starter-logging'
+
+	compileOnly 'org.projectlombok:lombok'
+	annotationProcessor 'org.projectlombok:lombok'
+
+	testImplementation 'org.springframework.boot:spring-boot-starter-test'
+	testImplementation 'org.springframework.amqp:spring-rabbit-test'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') {
+	useJUnitPlatform()
+}

@@ -1,0 +1,17 @@
+# 접속정보/토큰 포함 - core-spa와 동일한 관례
+application.yml
+application-*.yml
+
+.gradle
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+out/
+
+### VS Code ###
+.vscode/
