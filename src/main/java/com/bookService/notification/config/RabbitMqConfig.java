@@ -1,10 +1,14 @@
 package com.bookService.notification.config;
 
+import org.springframework.amqp.core.AcknowledgeMode;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
+import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.QueueBuilder;
 import org.springframework.amqp.core.TopicExchange;
+import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
+import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.support.converter.DefaultJackson2JavaTypeMapper;
 import org.springframework.amqp.support.converter.Jackson2JavaTypeMapper;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
@@ -23,6 +27,10 @@ public class RabbitMqConfig {
     public static final String PAYMENT_FAILED_QUEUE = "payment.failed.queue";
     public static final String PAYMENT_FAILED_ROUTING_KEY = "payment.failed";
 
+    // core-spa(RabbitMqConfig)와 이름·인자를 반드시 일치시켜야 한다 — 인자가 하나라도
+    // 다르면 RabbitMQ가 큐 재선언을 406 PRECONDITION_FAILED로 거부한다.
+    public static final String DLX_EXCHANGE = "payment.dlx";
+
     // 프로듀서가 먼저 선언해두지만, 워커가 프로듀서보다 먼저 뜨는 경우에도
     // @RabbitListener가 큐를 찾을 수 있도록 컨슈머 쪽에서도 동일하게 선언한다.
     // (RabbitAdmin의 선언은 멱등적이라 이미 있으면 그대로 무해하다)
@@ -32,13 +40,44 @@ public class RabbitMqConfig {
     }
 
     @Bean
+    public DirectExchange dlxExchange() {
+        return new DirectExchange(DLX_EXCHANGE, true, false);
+    }
+
+    @Bean
     public Queue paymentConfirmedQueue() {
-        return QueueBuilder.durable(PAYMENT_CONFIRMED_QUEUE).build();
+        return QueueBuilder.durable(PAYMENT_CONFIRMED_QUEUE)
+                .withArgument("x-dead-letter-exchange", DLX_EXCHANGE)
+                .withArgument("x-dead-letter-routing-key", PAYMENT_CONFIRMED_QUEUE + ".dlq")
+                .build();
+    }
+
+    @Bean
+    public Queue paymentConfirmedDlq() {
+        return QueueBuilder.durable(PAYMENT_CONFIRMED_QUEUE + ".dlq").build();
+    }
+
+    @Bean
+    public Binding paymentConfirmedDlqBinding(Queue paymentConfirmedDlq, DirectExchange dlxExchange) {
+        return BindingBuilder.bind(paymentConfirmedDlq).to(dlxExchange).with(PAYMENT_CONFIRMED_QUEUE + ".dlq");
     }
 
     @Bean
     public Queue paymentFailedQueue() {
-        return QueueBuilder.durable(PAYMENT_FAILED_QUEUE).build();
+        return QueueBuilder.durable(PAYMENT_FAILED_QUEUE)
+                .withArgument("x-dead-letter-exchange", DLX_EXCHANGE)
+                .withArgument("x-dead-letter-routing-key", PAYMENT_FAILED_QUEUE + ".dlq")
+                .build();
+    }
+
+    @Bean
+    public Queue paymentFailedDlq() {
+        return QueueBuilder.durable(PAYMENT_FAILED_QUEUE + ".dlq").build();
+    }
+
+    @Bean
+    public Binding paymentFailedDlqBinding(Queue paymentFailedDlq, DirectExchange dlxExchange) {
+        return BindingBuilder.bind(paymentFailedDlq).to(dlxExchange).with(PAYMENT_FAILED_QUEUE + ".dlq");
     }
 
     @Bean
@@ -49,6 +88,16 @@ public class RabbitMqConfig {
     @Bean
     public Binding paymentFailedBinding(Queue paymentFailedQueue, TopicExchange paymentExchange) {
         return BindingBuilder.bind(paymentFailedQueue).to(paymentExchange).with(PAYMENT_FAILED_ROUTING_KEY);
+    }
+
+    @Bean
+    public SimpleRabbitListenerContainerFactory rabbitListenerContainerFactory(
+            ConnectionFactory connectionFactory, MessageConverter jsonMessageConverter) {
+        SimpleRabbitListenerContainerFactory factory = new SimpleRabbitListenerContainerFactory();
+        factory.setConnectionFactory(connectionFactory);
+        factory.setMessageConverter(jsonMessageConverter);
+        factory.setAcknowledgeMode(AcknowledgeMode.MANUAL);
+        return factory;
     }
 
     // 프로듀서가 메시지에 실어보내는 __TypeId__ 헤더는
